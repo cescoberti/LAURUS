@@ -6,6 +6,7 @@ import {
   splitRequestsFromNotes,
   subjectKey,
   votingSchemeFromNotes,
+  separateRequestsFromNotes,
 } from "./indicativeVotingList.ts";
 
 // Footer of the official list for A10-0218/2026 (PETROV, EMPL), FINAL VERSION.
@@ -172,4 +173,26 @@ test("a row whose request is not there gets nothing, not the nearest thing", () 
   const requests = [req("EPP", "§ 27", "a", "b"), req("EPP", "Recital BK", "a", "b")];
   assert.equal(splitRequestFor(row("§ 28", "§"), requests), null);
   assert.equal(splitRequestFor(row("After § 110", "25"), requests), null);
+});
+
+test("separate requests are read as printed, and stop at the next heading", () => {
+  assert.deepEqual(
+    separateRequestsFromNotes([
+      "Requests for roll-call votes",
+      "S&D: am 3",
+      "<i><u>Requests for separate votes</u></i>",
+      "Renew:\t§ 15",
+      "<b>EPP</b>: § 15 and 33",
+      "ECR:",
+      "recital C",
+      "Requests for split votes",
+      "EPP",
+    ]),
+    [
+      { group: "Renew", targets: "§ 15" },
+      { group: "EPP", targets: "§ 15 and 33" },
+      { group: "ECR", targets: "recital C" },
+    ],
+  );
+  assert.deepEqual(separateRequestsFromNotes(["Requests for split votes", "EPP"]), []);
 });

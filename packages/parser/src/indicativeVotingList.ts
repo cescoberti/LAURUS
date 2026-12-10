@@ -271,6 +271,37 @@ export function splitRequestsFromNotes(notes: string[]): SplitRequest[] {
   return requestBlock(notes, /^requests? for split votes?/i);
 }
 
+/**
+ * The separate-vote requests printed under the list, targets copied as written:
+ *
+ *   Requests for separate votes
+ *   Renew: § 15
+ *   EPP: § 15 and 33
+ *
+ * A group may also stand alone ("ECR:") with its targets on the lines below.
+ * The first line that is neither ends the block.
+ */
+export function separateRequestsFromNotes(notes: string[]): Array<{ group: string; targets: string }> {
+  const out: Array<{ group: string; targets: string }> = [];
+  const start = notes.findIndex((n) => /^requests? for separate votes?/i.test(noteText(n)));
+  if (start < 0) return out;
+  let group = "";
+  for (const raw of notes.slice(start + 1)) {
+    const line = noteText(raw);
+    if (!line) continue;
+    if (/^requests? for /i.test(line) || VOTING_SCHEME.test(line)) break;
+    const named = /^([^:]{1,60}):\s*(.*)$/.exec(line);
+    if (named && !SUBJECT_LINE.test(line)) {
+      group = named[1]!.trim();
+      if (named[2]) out.push({ group, targets: named[2].trim() });
+      continue;
+    }
+    if (!group || !SUBJECT_LINE.test(line)) break;
+    out.push({ group, targets: line });
+  }
+  return out;
+}
+
 export interface OralAmendment {
   /** "Teodorescu" — the member who moves it, as the list names them. */
   mep: string;

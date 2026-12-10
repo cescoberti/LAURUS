@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { remarksFor, signatoryLabel } from "@laurus/parser";
 import type { ConsolidatedAmendment, VotPayload } from "@/lib/data";
@@ -72,7 +73,7 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
   );
 }
 
-const TABS = ["Amendments", "Split & Separate"] as const;
+const TABS = ["Amendments", "Split", "Separate"] as const;
 type Tab = (typeof TABS)[number];
 
 const LANG_LABEL: Record<string, string> = { it: "IT", en: "EN", nl: "NL" };
@@ -82,13 +83,23 @@ export function ItemTabs({
   amendments,
   languages,
   votRequests,
+  flaggedCommittees,
+  hasOfficialVl,
 }: {
   code: string;
   amendments: ConsolidatedAmendment[];
   languages: string[];
   votRequests: Record<string, VotPayload>;
+  flaggedCommittees: string[];
+  hasOfficialVl: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>(amendments.length ? "Amendments" : "Split & Separate");
+  const [tab, setTab] = useState<Tab>(amendments.length ? "Amendments" : "Split");
+  const shown = votRequests.it ?? Object.values(votRequests)[0];
+  const counts: Record<Tab, number> = {
+    Amendments: amendments.length,
+    Split: shown?.splitVotes.length ?? 0,
+    Separate: shown?.separateVotes.length ?? 0,
+  };
 
   return (
     <div>
@@ -106,9 +117,9 @@ export function ItemTabs({
             }`}
           >
             {t}
-            {t === "Amendments" && amendments.length > 0 && (
+            {counts[t] > 0 && (
               <span className="rounded-full bg-eu-900/[0.07] px-2 py-0.5 text-[0.6875rem] font-bold tabular-nums text-eu-700">
-                {amendments.length}
+                {counts[t]}
               </span>
             )}
           </button>
@@ -116,7 +127,17 @@ export function ItemTabs({
       </div>
 
       {tab === "Amendments" && <AmendmentsView code={code} amendments={amendments} languages={languages} />}
-      {tab === "Split & Separate" && <SplitSeparateView votRequests={votRequests} />}
+      {tab !== "Amendments" && (
+        <>
+          <AutoSplitNotice committees={flaggedCommittees} />
+          <VoteRequestsView
+            key={tab}
+            kind={tab === "Split" ? "split" : "separate"}
+            votRequests={votRequests}
+            hasOfficialVl={hasOfficialVl}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -251,7 +272,7 @@ function AmendmentsView({
 
 
 // ---------------------------------------------------------------------------
-// Split & Separate — real per-item data from the official VOT XML
+// Split and Separate — one tab each, from the official VOT XML or voting list
 // ---------------------------------------------------------------------------
 
 interface FlatVotRow {
@@ -262,22 +283,16 @@ interface FlatVotRow {
   text: string | null;
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  split: "Split",
-  separate: "Separate",
-};
-
-// Only split and separate votes belong here — roll-call requests (p.rollCalls)
-// are already flagged on the voting list itself, so they are intentionally left out.
-function flattenVot(p: VotPayload): FlatVotRow[] {
-  const rows: FlatVotRow[] = [];
-  for (const sv of p.splitVotes) {
-    for (const part of sv.parts) {
-      rows.push({ type: "split", subject: sv.subject, group: sv.group, part: part.section, text: part.text });
-    }
+// A split is one row per part; a separate is one row per request. Roll-call
+// requests (p.rollCalls) are already flagged on the voting list itself, so they
+// are intentionally left out.
+function flattenVot(p: VotPayload, kind: FlatVotRow["type"]): FlatVotRow[] {
+  if (kind === "separate") {
+    return p.separateVotes.map((s) => ({ type: "separate", subject: s.targets, group: s.group, part: null, text: null }));
   }
-  for (const s of p.separateVotes) rows.push({ type: "separate", subject: s.targets, group: s.group, part: null, text: null });
-  return rows;
+  return p.splitVotes.flatMap((sv) =>
+    sv.parts.map((part) => ({ type: "split" as const, subject: sv.subject, group: sv.group, part: part.section, text: part.text })),
+  );
 }
 
 // The table stays scannable; the full official partValue is kept in the CSV
@@ -289,39 +304,79 @@ function shortText(t: string, max = 80): string {
   return `${(lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
-function votCsv(rows: FlatVotRow[]): string {
+function votCsv(rows: FlatVotRow[], kind: FlatVotRow["type"]): string {
   const esc = (v: string | null) => {
     const s = v ?? "";
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
+  const split = kind === "split";
   return [
-    "Type,Subject,Group,Part,Text",
-    ...rows.map((r) => [TYPE_LABEL[r.type], r.subject, r.group, r.part, r.text].map(esc).join(",")),
+    split ? "Subject,Group,Part,Text" : "Subject,Group",
+    ...rows.map((r) => (split ? [r.subject, r.group, r.part, r.text] : [r.subject, r.group]).map(esc).join(",")),
   ].join("\n");
 }
 
-function SplitSeparateView({ votRequests }: { votRequests: Record<string, VotPayload> }) {
+/** Nobody has to come back and check: say so, and for which committees. */
+function AutoSplitNotice({ committees }: { committees: string[] }) {
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-xl bg-eu-100/60 px-4 py-3 text-sm leading-relaxed text-eu-900">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="mt-0.5 shrink-0">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+      <p>
+        {committees.length > 0 ? (
+          <>
+            Split and separate votes for the committees you flagged (<strong>{committees.join(", ")}</strong>) will
+            appear here automatically.{" "}
+          </>
+        ) : (
+          <>
+            Split and separate votes appear here automatically. Flag your committees to have their files starred for
+            you.{" "}
+          </>
+        )}
+        <Link href="/settings" className="font-semibold underline underline-offset-2">
+          {committees.length > 0 ? "Change committees" : "Choose committees"}
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function VoteRequestsView({
+  kind,
+  votRequests,
+  hasOfficialVl,
+}: {
+  kind: FlatVotRow["type"];
+  votRequests: Record<string, VotPayload>;
+  hasOfficialVl: boolean;
+}) {
   const langs = Object.keys(votRequests).sort();
   const [lang, setLang] = useState<string>(langs.includes("it") ? "it" : langs[0] ?? "it");
   const [copied, setCopied] = useState(false);
   const payload = votRequests[lang];
-  const rows = payload ? flattenVot(payload) : [];
+  const rows = payload ? flattenVot(payload, kind) : [];
+  const columns = kind === "split" ? ["Subject", "Group", "Part", "Text"] : ["Subject", "Group"];
 
   if (!payload || rows.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center text-sm text-ink-300">
-        No split requests printed on the official voting list for this report.
+        {hasOfficialVl
+          ? `No ${kind} vote requests printed on the official voting list for this report.`
+          : `No ${kind} vote requests yet — the EP has not published the voting list for this report.`}
       </div>
     );
   }
 
-  const csv = votCsv(rows);
+  const csv = votCsv(rows, kind);
   const download = () => {
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `split-separate-${lang}.csv`;
+    a.download = `${kind}-${lang}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -335,8 +390,11 @@ function SplitSeparateView({ votRequests }: { votRequests: Record<string, VotPay
     <div>
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm text-ink-500">
-          <span className="font-semibold text-ink-900">{rows.length}</span> split &amp; separate requests
-          from the official voting list — full text in the CSV export and on hover.
+          <span className="font-semibold text-ink-900">
+            {kind === "split" ? payload.splitVotes.length : rows.length}
+          </span>{" "}
+          {kind} vote requests from the official voting list
+          {kind === "split" ? " — full text in the CSV export and on hover." : "."}
         </p>
         <div className="flex items-center gap-2">
           {langs.length > 1 && (
@@ -373,7 +431,7 @@ function SplitSeparateView({ votRequests }: { votRequests: Record<string, VotPay
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-ink-900/[0.055] bg-slate-50/60">
-              {["Type", "Subject", "Group", "Part", "Text"].map((h) => (
+              {columns.map((h) => (
                 <th key={h} className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-500">
                   {h}
                 </th>
@@ -383,21 +441,16 @@ function SplitSeparateView({ votRequests }: { votRequests: Record<string, VotPay
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} className="border-b border-slate-50">
-                <td className="px-4 py-3 align-top">
-                  <span
-                    className={`inline-flex whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                      r.type === "split" ? "bg-eu-100 text-eu-900" : "bg-gold-500/15 text-gold-600"
-                    }`}
-                  >
-                    {TYPE_LABEL[r.type]}
-                  </span>
-                </td>
                 <td className="whitespace-nowrap px-4 py-3 align-top text-sm text-ink-900">{r.subject}</td>
                 <td className="px-4 py-3 align-top text-sm text-ink-700">{r.group}</td>
-                <td className="whitespace-nowrap px-4 py-3 align-top text-xs text-ink-500">{r.part ?? "–"}</td>
-                <td className="px-4 py-3 align-top text-sm leading-relaxed text-ink-700" title={r.text ?? undefined}>
-                  {r.text ? shortText(r.text) : <span className="text-ink-300">–</span>}
-                </td>
+                {kind === "split" && (
+                  <>
+                    <td className="whitespace-nowrap px-4 py-3 align-top text-xs text-ink-500">{r.part ?? "–"}</td>
+                    <td className="px-4 py-3 align-top text-sm leading-relaxed text-ink-700" title={r.text ?? undefined}>
+                      {r.text ? shortText(r.text) : <span className="text-ink-300">–</span>}
+                    </td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>

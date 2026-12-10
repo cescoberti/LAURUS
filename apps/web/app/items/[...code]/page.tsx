@@ -51,6 +51,13 @@ export default async function ItemDetail({ params }: { params: Promise<{ code: s
       : { data: null };
   const followChannels = (subs ?? []).map((s) => s.channel as string);
 
+  // The committees whose files are starred for this member (Settings →
+  // "Automatic star"), named in the Split & Separate notice.
+  const { data: autoRow } = user
+    ? await supabase.from("users").select("auto_follow_committees").eq("id", user.id).single()
+    : { data: null };
+  const flaggedCommittees = (autoRow?.auto_follow_committees as string[] | null) ?? [];
+
   // The EP's own list, or real amendments in DB → VL generated from EP data;
   // else static registry.
   const annotatedVlAvailable = officialVl !== null || amendments.length > 0 || hasAnnotatedVl(code);
@@ -173,7 +180,14 @@ export default async function ItemDetail({ params }: { params: Promise<{ code: s
           <ItemFiles code={code} files={files} langs={userLangs} amendmentCount={amendments.length} />
         </div>
 
-        <ItemTabs code={code} amendments={amendments} languages={languages} votRequests={votRequests} />
+        <ItemTabs
+          code={code}
+          amendments={amendments}
+          languages={languages}
+          votRequests={votRequests}
+          flaggedCommittees={flaggedCommittees}
+          hasOfficialVl={officialVl !== null}
+        />
       </main>
     </div>
   );
