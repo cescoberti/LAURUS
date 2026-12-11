@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="LAURUS">
+  <!--
+    Home Screen and PWA tile. The ground is opaque laurel-700 (#1f5138,
+    the primary brand green) so iOS does not paint transparent corners black.
+    The mark is the favicon cut from brand/favicon.svg: a bolder stroke and
+    two leaves, in the on-dark brand white, kept inside the iOS squircle.
+  -->
+  <rect width="512" height="512" fill="#1f5138"/>
+  <g transform="translate(28.5 32) scale(14)">
+    <g fill="none" stroke="#f7f9f8" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.5 17.5 L13 24.5 L26 7.5"/>
+    </g>
+    <path fill="#f7f9f8" d="M17 19.5 q-4 -0.3 -5.3 -4 q4 -0.7 5.3 4 Z M21.5 13.5 q-4 0 -5.5 -3.6 q4 -0.9 5.5 3.6 Z"/>
+  </g>
+</svg>
