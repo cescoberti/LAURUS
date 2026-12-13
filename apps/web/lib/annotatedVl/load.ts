@@ -217,6 +217,31 @@ async function withEpTranslations(
   return { amendments: rows, fetchedTranslations: fetched };
 }
 
+/**
+ * How much of the item's amendments exist in the list's language. The EP
+ * tables amendments in English and translates them block by block, so a list
+ * built early quotes English for the rest; the advisor has to be told that,
+ * not left to find it in the Remarks column.
+ */
+export interface TranslationCoverage {
+  language: string;
+  have: number;
+  total: number;
+  /** Amendment numbers still without text in the list's language. */
+  missing: number[];
+}
+
+export function translationCoverage(amendments: DbAmendment[], lang: string): TranslationCoverage | null {
+  if (lang === "en") return null;
+  const all = new Set(amendments.map((a) => a.number));
+  const have = new Set(
+    amendments.filter((a) => a.language === lang && (a.amended_text || a.original_text)).map((a) => a.number),
+  );
+  if (!all.size) return null;
+  const missing = [...all].filter((n) => !have.has(n)).sort((a, b) => a - b);
+  return { language: lang, have: all.size - missing.length, total: all.size, missing };
+}
+
 export async function loadVotingList(
   supabase: LaurusClient,
   code: string,

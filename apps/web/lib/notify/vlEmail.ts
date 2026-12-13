@@ -6,6 +6,8 @@
  */
 import { sendEmail } from "./email";
 import type { VlVerificationReport, VlCheck } from "@/lib/vlVerify";
+import type { TranslationCoverage } from "@/lib/annotatedVl/load";
+import { SITE } from "@/lib/site";
 
 const BRAND = "#1f5138";
 
@@ -26,7 +28,26 @@ function checkRow(c: VlCheck): string {
   </tr>`;
 }
 
-export function renderVlReportHtml(report: VlVerificationReport, opts: { attached: boolean }): string {
+/**
+ * The line that goes above everything else when the EP has not published every
+ * amendment in the list's language: the rows it concerns are in English, and
+ * the Remarks on them cannot be checked against an Italian file.
+ */
+function translationBanner(report: VlVerificationReport, t: TranslationCoverage): string {
+  const L = t.language.toUpperCase();
+  const star = `${SITE}/items/${encodeURIComponent(report.itemCode)}`;
+  return `<div style="background:#fff4d6;border-left:4px solid #8a6608;padding:12px 16px;border-radius:0 6px 6px 0;margin:0 0 16px">
+    <p style="margin:0 0 6px;font-weight:700;color:#5c4305">Attention: the EP website has not yet uploaded all the amendments in ${esc(L)} (${t.have} of ${t.total} available). The remaining ${t.missing.length} are quoted in English in this list.</p>
+    <p style="margin:0;font-size:13px;color:#1a2b22">Do you want LAURUS to write to you when they are all uploaded?
+      <a href="${esc(star)}" style="color:${BRAND};font-weight:600">Star this file</a> and you will get one message as soon as the ${esc(L)} set is complete.</p>
+  </div>`;
+}
+
+export function renderVlReportHtml(
+  report: VlVerificationReport,
+  opts: { attached: boolean; translation?: TranslationCoverage | null },
+): string {
+  const incomplete = opts.translation && opts.translation.missing.length > 0 ? opts.translation : null;
   const { counts } = report;
   const headline = report.verified
     ? `<div style="background:#e8f0ea;border-left:4px solid ${BRAND};padding:12px 16px;border-radius:0 6px 6px 0">
@@ -55,6 +76,8 @@ export function renderVlReportHtml(report: VlVerificationReport, opts: { attache
   <div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:${BRAND};font-weight:600">LAURUS</div>
   <h1 style="font-size:20px;margin:6px 0 4px">Annotated voting list · ${esc(report.itemCode)}</h1>
   <p style="color:#6b7a72;font-size:13px;margin:0 0 16px">Language ${esc(report.language.toUpperCase())}</p>
+
+  ${incomplete ? translationBanner(report, incomplete) : ""}
 
   ${headline}
 
@@ -96,13 +119,15 @@ export async function sendVlEmail(opts: {
   report: VlVerificationReport;
   filename: string;
   docx: Buffer | null;
+  translation?: TranslationCoverage | null;
 }): Promise<{ ok: boolean; error?: string }> {
   const { report } = opts;
   const status = report.verified ? "verified" : "NOT verified";
+  const partial = opts.translation && opts.translation.missing.length > 0;
   return sendEmail({
     to: opts.to,
-    subject: `Voting list ${report.itemCode} (${report.language.toUpperCase()}) — ${status}`,
-    html: renderVlReportHtml(report, { attached: !!opts.docx }),
+    subject: `${partial ? `INCOMPLETE ${report.language.toUpperCase()}: ` : ""}Voting list ${report.itemCode} (${report.language.toUpperCase()}) — ${status}`,
+    html: renderVlReportHtml(report, { attached: !!opts.docx, translation: opts.translation }),
     attachments: opts.docx ? [{ filename: opts.filename, content: opts.docx }] : undefined,
   });
 }

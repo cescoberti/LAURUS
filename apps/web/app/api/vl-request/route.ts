@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { sessionUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { loadVotingList, votEnFor } from "@/lib/annotatedVl/load";
+import { loadVotingList, votEnFor, translationCoverage } from "@/lib/annotatedVl/load";
 import { remarksStyleFor } from "@/lib/remarksStyle";
 import { expandSplitRows } from "@/lib/annotatedVl/expandSplits";
 import { renderAnnotatedVlDocx } from "@/lib/annotatedVlDocx";
@@ -226,7 +226,7 @@ export async function POST(request: Request) {
       const stem = fileStem(loaded.vl.rapporteur, lang, code);
       const filename = report.verified ? `${stem}.docx` : `${stem} (unverified).docx`;
 
-      const sent = await sendVlEmail({ to, report, filename, docx });
+      const sent = await sendVlEmail({ to, report, filename, docx, translation: translationCoverage(loaded.amendments, lang) });
       if (!sent.ok) {
         await finish({ status: "failed", error: `Verified, but the email could not be sent: ${sent.error}`, report });
         return;
