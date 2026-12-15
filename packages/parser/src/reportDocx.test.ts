@@ -139,3 +139,30 @@ test("links a report to its EP page and a motion to its DOCEO document", () => {
   );
   assert.equal(plenaryFileUrl("not a code"), null);
 });
+
+// Real report A10-0317/2026 (BOYER/GARCÍA HERMIDA-VAN DER WALLE, CONT/LIBE,
+// INL on the EPPO Regulation), captured 2026-12-15. Its substance is in the
+// annex's recommendations, and the list votes on them as "Annex,
+// Recommendation 2 point f" — which came back "original text not found".
+
+test("indexes the annex's recommendations by number and point, in both languages", async () => {
+  const it = await parseMotionText(fixture("rep-A-10-2026-0317-it.docx"));
+  const en = await parseMotionText(fixture("rep-A-10-2026-0317-en.docx"));
+  assert.ok(it && en);
+  assert.match(it.recommendations.get("1.b") ?? "", /^b\)\s*la soglia di 10 milioni/);
+  assert.match(it.recommendations.get("2.f") ?? "", /^f\)\s*l'articolo 17 del regolamento/);
+  assert.match(en.recommendations.get("2.f") ?? "", /^\(f\)/);
+  assert.equal(it.recommendations.get("2.s") !== undefined, true);
+  // The heading line itself is not a point, and the motion's own points are untouched.
+  assert.equal(it.recommendations.has("1.undefined"), false);
+  assert.equal(it.points.size, 0);
+});
+
+test("resolves 'Annex, Recommendation N point x' to the recommendation's text", async () => {
+  const it = (await parseMotionText(fixture("rep-A-10-2026-0317-it.docx")))!;
+  assert.match(originalTextFor("Annex, Recommendation 1 point b", it) ?? "", /^b\)\s*la soglia/);
+  assert.match(originalTextFor("Annex, Recommendation 2 point f", it) ?? "", /^f\)\s*l'articolo 17/);
+  assert.match(originalTextFor("Annex, Recommendation 2, point f", it) ?? "", /^f\)\s*l'articolo 17/);
+  assert.match(originalTextFor("Annex, Recommendation 8, point a", it) ?? "", /^a\)/);
+  assert.equal(originalTextFor("Annex, Recommendation 2, point z", it), null);
+});
